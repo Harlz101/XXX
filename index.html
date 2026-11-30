@@ -118,9 +118,9 @@ function stats(){var r=DATA.resets,t=today(),last=r[r.length-1],cur=days(last,t)
 function herPage(){
   var s=stats();app.textContent='';
   app.append(
-    el('section',{class:'hero'},el('div',{class:'num',text:String(s.cur)}),el('div',{class:'cap',text:s.cur===1?'day':'days'})),
-    el('div',{class:'card'},el('div',{class:'stat'},el('span',{class:'muted',text:'Last release'}),el('b',{style:'font-size:1rem',text:fmt(s.last)}))),
-    el('button',{class:'big',style:'margin-top:16px',disabled:s.today,text:s.today?'✅ Allowed today':'Allow release',onclick:confirmRelease}));
+    el('section',{class:'hero'},el('div',{class:'num',text:String(s.cur)}),el('div',{class:'cap',text:(s.cur===1?'day':'days')+' since his last release'})),
+    el('div',{class:'card'},el('div',{class:'stat'},el('span',{class:'muted',text:'You last allowed'}),el('b',{style:'font-size:1rem',text:fmt(s.last)}))),
+    el('button',{class:'big',style:'margin-top:16px',disabled:s.today,text:s.today?'✅ Allowed today':'Allow his release',onclick:confirmRelease}));
 }
 function confirmRelease(){
   var m=el('p',{class:'msg'}),no=el('button',{type:'button',text:'Cancel',onclick:close}),
@@ -128,8 +128,8 @@ function confirmRelease(){
         yes.disabled=no.disabled=true;yes.textContent='Saving…';m.textContent='';
         try{await addToday();close();herPage()}catch(e){m.textContent=errText(e);yes.disabled=no.disabled=false;yes.textContent='Allow'}}});
   var veil=el('div',{class:'veil',onclick:function(e){if(e.target===veil&&!yes.disabled)close()}},
-    el('div',{class:'sheet',role:'dialog','aria-modal':'true'},el('h3',{text:'Allow release?'}),
-      el('p',{class:'muted',text:'This resets the streak to 0.'}),m,el('div',{class:'two'},no,yes)));
+    el('div',{class:'sheet',role:'dialog','aria-modal':'true'},el('h3',{text:'Allow his release?'}),
+      el('p',{class:'muted',text:'This resets his streak to 0.'}),m,el('div',{class:'two'},no,yes)));
   function close(){veil.remove()}
   document.body.append(veil);
 }
