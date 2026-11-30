@@ -38,6 +38,12 @@ li b.note{white-space:normal;text-align:right;font-weight:500;color:var(--muted)
 b.sm{font-size:.9375rem;text-align:right}
 button.small{min-height:40px;font-size:.875rem}
 button.danger{background:var(--danger);color:#fff;border-color:transparent}
+.fix summary{cursor:pointer;font-weight:600;min-height:28px;list-style:none;display:flex;justify-content:space-between}
+.fix summary::-webkit-details-marker{display:none}
+.fix summary::after{content:"+";color:var(--muted)}.fix[open] summary::after{content:"\2212"}
+.fix[open] summary{margin-bottom:6px}
+.fix li span{min-width:0;overflow-wrap:anywhere}
+button.x{width:auto;min-height:34px;padding:0 12px;font-size:.8125rem;color:var(--danger)}
 .warn{color:#d97706;font-weight:600;margin:0;text-align:center}
 .banner small{display:block;font-weight:500;font-size:.875rem;opacity:.85}
 .cap{font-size:1.125rem;font-weight:600;color:var(--muted);margin-top:6px}
@@ -316,7 +322,49 @@ function herPage(){
       soon?el('div',{class:'stat'},el('span',{class:'muted',text:'Next time off'}),el('b',{class:'sm',text:range(soon.from,soon.to)})):null,
       el('button',{type:'button',class:'small',text:locked()?'Change lock':'Set lock-until',onclick:lockSheet})),
     el('button',{class:'big',style:'margin-top:12px',text:'Allow his release',onclick:function(){allowSheet(null)}}),
-    historyBlock());
+    historyBlock(),
+    fixBlock());
+}
+
+/* ---------- her: fix mistakes ---------- */
+function fixBlock(){
+  var det=el('details',{class:'card fix',style:'margin-top:28px'},el('summary',{text:'Fix mistakes'}));
+  var r=DATA.resets,last=r[r.length-1];
+  /* correct the last release time */
+  var inp=el('input',{type:'datetime-local',max:localInput(Date.now()),value:localInput(last)});
+  var tm=el('p',{class:'msg'});
+  det.append(el('label',null,'Last release time',inp),tm,
+    el('button',{type:'button',class:'small',text:'Save time',onclick:async function(ev){
+      var b=ev.currentTarget,t=new Date(inp.value).getTime();tm.textContent='';
+      if(!isFinite(t)||t>Date.now()+6e4){tm.textContent='Pick a time that isn\u2019t in the future';return}
+      if(r.length>1&&t<=r[r.length-2]){tm.textContent='Must be after the release before it ('+when(r[r.length-2])+')';return}
+      b.disabled=true;
+      try{await mutate(function(d){var old=d.resets[d.resets.length-1];d.resets[d.resets.length-1]=t;if(d.perm&&d.perm.at===old)d.perm.at=t});render()}
+      catch(e){tm.textContent=errText(e);b.disabled=false}}}));
+  /* delete release log entries */
+  det.append(el('h2',{text:'Release log'}));
+  var ol=el('ol');
+  r.slice().reverse().slice(0,30).forEach(function(at,i){
+    ol.append(el('li',null,el('span',{text:when(at)+(i===0?' (current)':'')}),
+      r.length>1?el('button',{type:'button',class:'x',text:'Delete',onclick:function(){
+        sheet('Delete this release?',el('p',{class:'muted',text:when(at)+(i===0?' \u2014 the timer will go back to the release before it.':'')}),'Delete',
+          function(){return mutate(function(d){var k=d.resets.indexOf(at);if(k<0||d.resets.length<2)return false;d.resets.splice(k,1);if(d.perm&&d.perm.at===at)d.perm=null})},true)}}):null));
+  });
+  det.append(ol);
+  /* delete requests */
+  var reqs=DATA.requests.slice().sort(function(a,b){return b.at-a.at}).slice(0,20);
+  if(reqs.length){
+    det.append(el('h2',{text:'Requests'}));
+    var ol2=el('ol');
+    reqs.forEach(function(q){
+      ol2.append(el('li',null,el('span',{text:(q.type==='release'?'Release':'Time off')+(q.note?' \u00b7 '+q.note:'')+' \u00b7 '+(STATUS[q.status]||q.status)}),
+        el('button',{type:'button',class:'x',text:'Delete',onclick:function(){
+          sheet('Delete this request?',el('p',{class:'muted',text:(q.type==='release'?'Release':'Time off')+(q.note?' \u00b7 '+q.note:'')}),'Delete',
+            function(){return mutate(function(d){var n=d.requests.length;d.requests=d.requests.filter(function(x){return x.id!==q.id});if(d.requests.length===n)return false})},true)}})));
+    });
+    det.append(ol2);
+  }
+  return det;
 }
 
 /* ================= HIS PAGE ================= */
@@ -475,7 +523,7 @@ function resetPage(){
       catch(e){b.disabled=false;b.textContent='Erase';add(el('p',{class:'msg',text:errText(e)}))}}}),
     el('button',{text:'Cancel',onclick:function(){history.replaceState(null,'',location.pathname);render()}})));
 }
-function busy(){var a=document.activeElement;return document.querySelector('.veil')||document.querySelector('.code')||(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))}
+function busy(){var a=document.activeElement;return document.querySelector('details[open]')||document.querySelector('.veil')||document.querySelector('.code')||(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))}
 function refresh(){
   if(C&&C.role==='her'&&!(C.exp>Date.now())&&!document.hidden){start_();return}
   if(document.hidden||!C||!DATA||busy())return;
