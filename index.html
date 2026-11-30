@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex, nofollow">
+<title>&#8203;</title>
+<style>
+:root{--bg:#f6f5f2;--fg:#16140f;--muted:#6f6b62;--card:#fff;--line:#e4e1da;--accent:#0d9488;--accent-fg:#fff;--danger:#dc2626;--warn:#d97706}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0d0e;--fg:#f2f2ef;--muted:#9a9a93;--card:#15181a;--line:#23272a;--accent:#2dd4bf;--accent-fg:#022c28;--danger:#f87171;--warn:#fbbf24}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:440px;margin:0 auto;padding:56px 20px 40px}
+.hero{text-align:center;margin-bottom:28px}
+.num{font-size:clamp(96px,32vw,160px);font-weight:800;line-height:1;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
+.cap{font-size:1.125rem;font-weight:600;margin-top:10px}
+.sub,.muted{color:var(--muted);font-size:.875rem}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:32px}
+.stat,.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.card{display:grid;gap:12px}
+.stat b{display:block;font-size:1.5rem;font-variant-numeric:tabular-nums}
+.stat span{color:var(--muted);font-size:.8125rem}
+h1{font-size:1.25rem;margin:0 0 4px}
+h2{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:28px 0 10px}
+ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+li{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+li b{font-variant-numeric:tabular-nums;white-space:nowrap}
+.live{color:var(--accent);font-size:.75rem;font-weight:700;margin-left:6px}
+form,.stack{display:grid;gap:12px}
+label{display:grid;gap:5px;font-size:.8125rem;color:var(--muted)}
+input,textarea{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:0 12px;width:100%;min-width:0}
+textarea{min-height:90px;padding:10px 12px;font-size:.75rem;font-family:ui-monospace,monospace;word-break:break-all}
+.row{display:grid;grid-template-columns:1fr auto;gap:8px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{appearance:none;font:inherit;font-weight:600;min-height:46px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+button.primary{background:var(--accent);color:var(--accent-fg);border-color:transparent}
+button.release{width:100%;min-height:54px;font-size:1.0625rem;background:var(--fg);color:var(--bg);border-color:transparent;margin-bottom:28px}
+button.danger{background:var(--danger);color:#fff;border-color:transparent}
+button.link{background:none;border:0;color:var(--muted);font-weight:500;min-height:44px;padding:0}
+button.x{min-height:34px;padding:0 10px;font-size:.8125rem;color:var(--danger)}
+.center{text-align:center}
+.msg{color:var(--danger);font-size:.875rem;min-height:1.3em;margin:0}
+.good{color:var(--accent)}
+.foot{text-align:center;margin-top:32px}
+.veil{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:end center;padding:16px;z-index:9}
+@media (min-width:520px){.veil{place-items:center}}
+.sheet{background:var(--card);color:var(--fg);border-radius:20px;padding:22px 20px 18px;width:100%;max-width:420px;display:grid;gap:12px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.sheet h3{margin:0;font-size:1.25rem}
+.sheet p{margin:0}
+</style>
+</head>
+<body>
+<main id="app"><p class="center muted">Loading…</p></main>
+<script>
+(function(){
+'use strict';
+/* Leave blank to auto-detect from the github.io address. */
+var CONFIG={owner:'',repo:''};
+
+var app=document.getElementById('app');
+var RE=/^\d{4}-\d{2}-\d{2}$/, KEY='dst-pass', ITER=310000, enc=new TextEncoder(), dec=new TextDecoder();
+
+/* ---------- helpers ---------- */
+function el(t,a){var e=document.createElement(t);if(a)for(var k in a){var v=a[k];
+  if(k==='text')e.textContent=v;else if(k==='class')e.className=v;else if(k.slice(0,2)==='on')e.addEventListener(k.slice(2),v);else if(v!=null&&v!==false)e.setAttribute(k,v===true?'':v);}
+  for(var i=2;i<arguments.length;i++)[].concat(arguments[i]).forEach(function(c){if(c!=null&&c!==false)e.append(c.nodeType?c:document.createTextNode(c))});return e}
+function utc(s){var p=s.split('-').map(Number);return Date.UTC(p[0],p[1]-1,p[2])}
+function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function days(a,b){return Math.max(0,Math.round((utc(b)-utc(a))/864e5))}
+function fmt(s){var p=s.split('-').map(Number);return new Date(p[0],p[1]-1,p[2]).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}
+function pl(n){return n+(n===1?' day':' days')}
+function store(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}
+function recall(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function clean(d){d=d&&typeof d==='object'?d:{};
+  return {label:typeof d.label==='string'?d.label.slice(0,60):'',resets:(Array.isArray(d.resets)?d.resets:[]).filter(function(s){return typeof s==='string'&&RE.test(s)}).filter(function(s,i,a){return a.indexOf(s)===i}).sort()}}
+
+/* ---------- crypto: PBKDF2-SHA256 -> AES-256-GCM ---------- */
+function b64(u){var s='';u=new Uint8Array(u);for(var i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return btoa(s)}
+function unb64(s){var b=atob(String(s).replace(/\s+/g,'')),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u}
+async function deriveKey(pass,salt,iter){
+  var base=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt:salt,iterations:iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function seal(text,pass){
+  var salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  var ct=await crypto.subtle.encrypt({name:'AES-GCM',iv:iv},await deriveKey(pass,salt,ITER),enc.encode(text));
+  return {v:1,iter:ITER,salt:b64(salt),iv:b64(iv),ct:b64(ct)};
+}
+async function unseal(box,pass){
+  var pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(box.iv)},await deriveKey(pass,unb64(box.salt),box.iter||ITER),unb64(box.ct));
+  return dec.decode(pt);
+}
+async function encryptData(obj,pass){return seal(JSON.stringify(clean(obj)),pass)}
+async function decryptData(file,pass){return clean(JSON.parse(await unseal(file,pass)))}
+
+/* ---------- GitHub ---------- */
+var REPO=null;
+function repo(){
+  if(REPO)return REPO;
+  var o=CONFIG.owner||(/\.github\.io$/i.test(location.hostname)?location.hostname.split('.')[0]:'');
+  var r=CONFIG.repo||location.pathname.split('/').filter(Boolean)[0]||'';
+  if(/\.html?$/i.test(r))r='';
+  return o&&r?{o:o,r:r}:null;
+}
+function b64utf8(s){return b64(enc.encode(s))}
+function utf8b64(s){return dec.decode(unb64(s))}
+async function apiGet(path,token){
+  var R=repo();if(!R)throw new Error('norepo');
+  var h={Accept:'application/vnd.github+json'};if(token)h.Authorization='Bearer '+token;
+  var res=await fetch('https://api.github.com/repos/'+R.o+'/'+R.r+'/contents/'+path,{headers:h,cache:'no-store'});
+  if(res.status===404)return null;
+  if(!res.ok){var e=new Error('http');e.status=res.status;throw e}
+  var j=await res.json();return {sha:j.sha,text:utf8b64(j.content||'')};
+}
+async function apiPut(path,text,sha,token,message){
+  var R=repo();if(!R)throw new Error('norepo');
+  var body={message:message,content:b64utf8(text)};if(sha)body.sha=sha;
+  var res=await fetch('https://api.github.com/repos/'+R.o+'/'+R.r+'/contents/'+path,{method:'PUT',
+    headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!res.ok){var e=new Error('http');e.status=res.status;throw e}
+  return (await res.json()).content.sha;
+}
+function apiError(e){
+  var s=e&&e.status;
+  if(s===401)return 'GitHub access key has expired or been removed. Ask the owner to renew it.';
+  if(s===403||s===404)return 'GitHub access key doesn’t have permission to save. Ask the owner to check it.';
+  if(s===409||s===422)return 'Someone else just saved. Try again.';
+  if(e&&e.message==='norepo')return 'Open this from the github.io link to save.';
+  return 'Couldn’t reach GitHub. Check your connection and try again.';
+}
+/* read a JSON file: fresh from the API, falling back to the Pages copy */
+async function readJSON(path){
+  try{var g=await apiGet(path);if(g)return JSON.parse(g.text);throw new Error('fallback')}
+  catch(e){
+    var r=await fetch(path+'?t='+Date.now(),{cache:'no-store'});
+    if(r.status===404)return null;if(!r.ok)throw e;return r.json();
+  }
+}
+async function unlockToken(keys,pass){
+  var people=(keys&&Array.isArray(keys.people))?keys.people:[];
+  for(var i=0;i<people.length;i++){var txt;try{txt=await unseal(people[i],pass)}catch(e){continue}
+    try{var j=JSON.parse(txt);if(j&&j.t){if(j.o&&j.r)REPO={o:j.o,r:j.r};return {token:j.t}}}catch(e){}
+    return {token:txt};}
+  return null;
+}
+
+/* ---------- load ---------- */
+var FILE=null,KEYS=null,DATA=null,VIEWPASS=null;
+async function loadAll(){
+  var f=await readJSON('data.json');FILE=(f&&f.v===1&&f.ct)?f:false;
+  try{var k=await readJSON('keys.json');KEYS=(k&&Array.isArray(k.people)&&k.people.length)?k:null}catch(e){KEYS=null}
+}
+
+/* ================= VIEWER ================= */
+function showLock(msg){
+  app.textContent='';
+  var input=el('input',{type:'password',autocomplete:'current-password',placeholder:'Passcode'});
+  var m=el('p',{class:'msg',text:msg||''});
+  var btn=el('button',{class:'primary',type:'submit',text:'Open'});
+  app.append(el('div',{style:'height:80px'}),
+    el('form',{onsubmit:async function(ev){ev.preventDefault();btn.disabled=true;m.textContent='';
+      try{DATA=await decryptData(FILE,input.value);VIEWPASS=input.value;store(KEY,input.value);showCounter();}
+      catch(e){m.textContent='Wrong passcode';btn.disabled=false;input.select();}}},input,btn,m));
+  input.focus();
+}
+function showCounter(){
+  var r=DATA.resets,label=DATA.label||'last reset';
+  app.textContent='';
+  if(!r.length){app.append(el('p',{class:'center muted',text:'No dates logged yet.'}));return}
+  var t=today(),rows=[];
+  for(var i=r.length-1;i>=0;i--)rows.push({start:r[i],end:r[i+1]||null,len:days(r[i],r[i+1]||t)});
+  var cur=rows[0].len,best=Math.max.apply(null,rows.map(function(x){return x.len}));
+  var loggedToday=r[r.length-1]===t;
+  app.append(
+    el('section',{class:'hero'},el('div',{class:'num',text:String(cur)}),el('div',{class:'cap',text:(cur===1?'day':'days')+' since '+label}),el('div',{class:'sub',text:'Since '+fmt(rows[0].start)})),
+    KEYS?el('button',{class:'release',disabled:loggedToday,text:loggedToday?'Released today':'Release',onclick:openRelease}):null,
+    el('div',{class:'stats'},el('div',{class:'stat'},el('b',{text:pl(best)}),el('span',{text:'Longest streak'})),el('div',{class:'stat'},el('b',{text:String(r.length)}),el('span',{text:'Total entries'}))),
+    el('h2',{text:'History'}),
+    el('ol',null,rows.map(function(x,i){return el('li',null,el('div',null,fmt(x.start)+' → '+(x.end?fmt(x.end):'now'),i===0?el('span',{class:'live',text:'CURRENT'}):null),el('b',{text:pl(x.len)}))})),
+    el('div',{class:'foot'},el('button',{class:'link',text:'Forget passcode on this device',onclick:function(){store(KEY,null);DATA=null;VIEWPASS=null;showLock()}})));
+}
+function openRelease(){
+  var cur=days(DATA.resets[DATA.resets.length-1],today());
+  var pass=el('input',{type:'password',autocomplete:'off',placeholder:'Your release passcode'});
+  var m=el('p',{class:'msg'});
+  var go=el('button',{class:'danger',type:'submit',text:'Release'});
+  var cancel=el('button',{type:'button',text:'Cancel',onclick:close});
+  var veil=el('div',{class:'veil',onclick:function(e){if(e.target===veil&&!go.disabled)close()}},
+    el('form',{class:'sheet',role:'dialog','aria-modal':'true',onsubmit:submit},
+      el('h3',{text:'Release?'}),
+      el('p',{class:'muted',text:'This logs today and resets the counter from '+pl(cur)+' to 0. It can’t be undone from here.'}),
+      el('label',null,'Release passcode',pass),m,el('div',{class:'two'},cancel,go)));
+  function close(){veil.remove();document.removeEventListener('keydown',esc)}
+  function esc(e){if(e.key==='Escape'&&!go.disabled)close()}
+  document.addEventListener('keydown',esc);
+  async function submit(ev){
+    ev.preventDefault();m.textContent='';
+    if(!pass.value){m.textContent='Enter your release passcode';return}
+    go.disabled=cancel.disabled=true;go.textContent='Checking…';
+    try{
+      var u=await unlockToken(KEYS,pass.value);
+      if(!u){m.textContent='Wrong release passcode';pass.value='';pass.focus();return}
+      go.textContent='Saving…';
+      for(var attempt=0;attempt<2;attempt++){
+        var cur=await apiGet('data.json',u.token);
+        if(!cur)throw {status:404};
+        var file=JSON.parse(cur.text),data=await decryptData(file,VIEWPASS),t=today();
+        if(data.resets.indexOf(t)>=0){DATA=data;FILE=file;close();showCounter();return}
+        data.resets.push(t);data.resets.sort();
+        var nf=await encryptData(data,VIEWPASS);
+        try{await apiPut('data.json',JSON.stringify(nf),cur.sha,u.token,'Update');DATA=data;FILE=nf;break}
+        catch(e){if(attempt===0&&(e.status===409||e.status===422))continue;throw e}
+      }
+      close();showCounter();
+    }catch(e){m.textContent=e&&e.name==='OperationError'?'The passcode has changed. Reload and unlock again.':apiError(e);}
+    finally{if(document.body.contains(go)){go.disabled=cancel.disabled=false;go.textContent='Release'}}
+  }
+  document.body.append(veil);pass.focus();
+}
+async function startViewer(){
+  try{await loadAll()}catch(e){app.textContent='';app.append(el('p',{class:'center muted',text:'Couldn’t load. Check your connection and refresh.'}));return}
+  if(!FILE){app.textContent='';showLock();return}
+  var saved=recall(KEY);
+  if(saved){try{DATA=await decryptData(FILE,saved);VIEWPASS=saved;showCounter();return}catch(e){store(KEY,null)}}
+  showLock();
+}
+
+/* ================= OWNER (#edit) ================= */
+var ED=null,EDPASS='',TOKEN=null,KEYSHA=null;
+async function startEditor(){
+  try{await loadAll()}catch(e){FILE=null}
+  app.textContent='';
+  var isNew=!FILE;
+  var p1=el('input',{type:'password',autocomplete:'off',placeholder:isNew?'At least 8 characters':'Passcode'});
+  var p2=isNew?el('input',{type:'password',autocomplete:'off',placeholder:'Repeat passcode'}):null;
+  var m=el('p',{class:'msg'});
+  app.append(el('div',{style:'height:40px'}),
+    el('p',{class:'muted',text:isNew?'Choose a viewing passcode.':'Enter passcode.'}),
+    el('form',{onsubmit:async function(ev){ev.preventDefault();m.textContent='';
+      if(isNew){
+        if(p1.value.length<8){m.textContent='Use at least 8 characters';return}
+        if(p1.value!==p2.value){m.textContent='Passcodes don’t match';return}
+        ED={label:'',resets:[today()]};EDPASS=p1.value;renderEditor();
+      }else{
+        try{ED=await decryptData(FILE,p1.value);EDPASS=p1.value;renderEditor();}catch(e){m.textContent='Wrong passcode';}
+      }}},
+      el('label',null,'Passcode',p1),p2?el('label',null,'Repeat passcode',p2):null,
+      el('button',{class:'primary',type:'submit',text:isNew?'Create':'Open'}),m),
+    el('div',{class:'foot'},el('a',{href:'#',class:'muted',text:'← Back'})));
+  p1.focus();
+}
+function renderEditor(){
+  app.textContent='';
+  var m=el('p',{class:'msg'});
+  var label=el('input',{type:'text',maxlength:'60',value:ED.label,placeholder:'e.g. last energy drink'});
+  label.addEventListener('input',function(){ED.label=label.value.trim()});
+  var d=el('input',{type:'date',max:today(),value:today()});
+  function add(date){
+    if(!RE.test(date)){m.textContent='Pick a date';return}
+    if(date>today()){m.textContent='Can’t be in the future';return}
+    if(ED.resets.indexOf(date)>=0){m.textContent='Already logged';return}
+    m.textContent='';ED.resets.push(date);ED.resets.sort();renderList();
+  }
+  var list=el('ol');
+  function renderList(){list.textContent='';
+    ED.resets.slice().reverse().forEach(function(s){
+      list.append(el('li',null,el('span',{text:fmt(s)}),el('button',{class:'x',type:'button',text:'Remove',onclick:function(){
+        if(ED.resets.length===1){m.textContent='Keep at least one date';return}
+        ED.resets.splice(ED.resets.indexOf(s),1);renderList();}})));});}
+  renderList();
+
+  /* ---- GitHub access ---- */
+  var access=el('input',{type:'password',autocomplete:'off',placeholder:'Your release passcode, or a new GitHub token'});
+  var R0=repo();var rp=el('input',{type:'text',autocomplete:'off',autocapitalize:'off',placeholder:'owner/repo (only with a new token)',value:R0?R0.o+'/'+R0.r:''});
+  var am=el('p',{class:'msg'});
+  var connected=el('div',{class:'stack'});
+  var saveMsg=el('p',{class:'muted'});
+  async function connect(){
+    am.textContent='';var v=access.value.trim();if(!v){am.textContent='Enter something first';return}
+    if(/^(github_pat_|ghp_)/.test(v)){
+      var mm=rp.value.trim().match(/^([\w.-]+)\/([\w.-]+)$/);if(!mm){am.textContent='Enter owner/repo, e.g. name/repo';return}
+      REPO={o:mm[1],r:mm[2]};
+      try{await apiGet('data.json',v);}catch(e){am.textContent=e.status===401?'That token isn’t valid':apiError(e);return}
+      TOKEN=v;
+    }else{
+      var u=await unlockToken(KEYS,v);
+      if(!u){am.textContent=KEYS?'Wrong release passcode':'No release passcodes yet — paste a GitHub token first';return}
+      TOKEN=u.token;
+    }
+    access.value='';renderConnected();
+  }
+  function renderConnected(){
+    connected.textContent='';
+    if(!TOKEN)return;
+    var people=(KEYS&&KEYS.people)||[];
+    var pl_=el('ol');
+    people.forEach(function(p,i){pl_.append(el('li',null,el('span',{text:'Person '+(i+1)}),el('button',{class:'x',type:'button',text:'Remove',onclick:async function(){
+      var next=people.slice();next.splice(i,1);await saveKeys(next,'Update');}})))});
+        var np=el('input',{type:'password',autocomplete:'off',placeholder:'Their release passcode (8+ characters)'});
+    var np2=el('input',{type:'password',autocomplete:'off',placeholder:'Repeat it'});
+    var pm=el('p',{class:'msg'});
+    async function saveKeys(next,msg){
+      pm.textContent='';
+      try{
+        var cur=null;try{cur=await apiGet('keys.json',TOKEN)}catch(e){if(e.status!==404)throw e}
+        var obj={v:1,people:next};
+        await apiPut('keys.json',JSON.stringify(obj,null,1),cur&&cur.sha,TOKEN,msg);
+        KEYS=next.length?obj:null;renderConnected();
+        saveMsg.textContent='Release access updated.';
+      }catch(e){pm.textContent=apiError(e)}
+    }
+    connected.append(el('p',{class:'good',text:'✓ Connected to GitHub'}),
+      el('button',{class:'primary',type:'button',text:'Save to GitHub',onclick:async function(ev){
+        var b=ev.currentTarget;b.disabled=true;saveMsg.textContent='Saving…';
+        try{var cur=null;try{cur=await apiGet('data.json',TOKEN)}catch(e){if(e.status!==404)throw e}
+          var nf=await encryptData(ED,EDPASS);
+          await apiPut('data.json',JSON.stringify(nf),cur&&cur.sha,TOKEN,'Update');
+          FILE=nf;saveMsg.textContent='Saved. Live for everyone now.';
+        }catch(e){saveMsg.textContent=apiError(e)}b.disabled=false;}}),
+      saveMsg,
+      el('h2',{text:'People who can release'}),
+      people.length?pl_:el('p',{class:'muted',text:'Nobody yet.'}),
+      el('div',{class:'card'},el('b',{text:'Add a person'}),np,np2,pm,
+        el('button',{type:'button',text:'Add person',onclick:async function(){
+          pm.textContent='';
+          if(np.value.length<8){pm.textContent='Use at least 8 characters';return}
+          if(np.value!==np2.value){pm.textContent='Passcodes don’t match';return}
+          for(var i=0;i<people.length;i++){try{await unseal(people[i],np.value);pm.textContent='That passcode is already used — pick a different one';return}catch(e){}}
+          var RR=repo();var box=await seal(JSON.stringify({t:TOKEN,o:RR.o,r:RR.r}),np.value);
+          await saveKeys(people.concat(box),'Update');}})));
+  }
+
+  /* ---- manual fallback ---- */
+  var out=el('textarea',{readonly:true});
+  async function make(){out.value=JSON.stringify(await encryptData(ED,EDPASS));return out.value}
+
+  app.append(el('h1',{text:'Owner screen'}),
+    el('h2',{text:'What you’re tracking'}),el('label',null,'Days since…',label),
+    el('h2',{text:'Dates'}),
+    el('div',{class:'stack'},el('div',{class:'row'},d,el('button',{type:'button',text:'Add date',onclick:function(){add(d.value)}})),m),
+    list,
+    el('h2',{text:'GitHub'}),
+    el('div',{class:'card'},
+      el('p',{class:'muted',style:'margin:0',text:'Connect to save changes and manage who can release.'}),
+      rp,el('div',{class:'row'},access,el('button',{type:'button',text:'Connect',onclick:connect})),am,connected),
+    el('details',{style:'margin-top:24px'},el('summary',{class:'muted',text:'Manual save (no GitHub connection)'}),
+      el('div',{class:'stack',style:'margin-top:12px'},
+        el('button',{type:'button',text:'Make data.json',onclick:make}),out,
+        el('div',{class:'two'},
+          el('button',{type:'button',text:'Copy',onclick:async function(){var t=out.value||await make();try{await navigator.clipboard.writeText(t)}catch(e){out.select()}}}),
+          el('button',{type:'button',text:'Download',onclick:async function(){var t=out.value||await make();
+            var a=el('a',{href:URL.createObjectURL(new Blob([t],{type:'application/json'})),download:'data.json'});document.body.append(a);a.click();a.remove();}})))),
+    el('div',{class:'foot'},el('a',{href:'#',class:'muted',text:'← Back'})));
+  if(TOKEN)renderConnected();
+}
+
+/* ---------- route ---------- */
+function route(){
+  document.querySelectorAll('.veil').forEach(function(v){v.remove()});
+  if(!(window.crypto&&crypto.subtle)){app.textContent='';app.append(el('p',{class:'center muted',text:'This page needs a secure (https) link.'}));return}
+  if(location.hash==='#edit')startEditor();else startViewer();
+}
+window.addEventListener('hashchange',route);
+document.addEventListener('visibilitychange',function(){
+  if(document.hidden||location.hash==='#edit'||!DATA||document.querySelector('.veil'))return;
+  loadAll().then(function(){if(FILE&&VIEWPASS)return decryptData(FILE,VIEWPASS).then(function(d){DATA=d;showCounter()})}).catch(function(){});
+});
+setInterval(function(){if(DATA&&location.hash!=='#edit'&&!document.querySelector('.veil'))showCounter()},60000);
+route();
+})();
+</script>
+</body>
+</html>
