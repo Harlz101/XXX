@@ -141,13 +141,13 @@ async function readJSON(path){
 async function unlockToken(keys,pass){
   var people=(keys&&Array.isArray(keys.people))?keys.people:[];
   for(var i=0;i<people.length;i++){var txt;try{txt=await unseal(people[i],pass)}catch(e){continue}
-    try{var j=JSON.parse(txt);if(j&&j.t){if(j.o&&j.r)REPO={o:j.o,r:j.r};return {token:j.t}}}catch(e){}
+    try{var j=JSON.parse(txt);if(j&&j.t){if(j.o&&j.r)REPO={o:j.o,r:j.r};return {token:j.t,view:j.v||null,topic:j.n||'',note:j.m||''}}}catch(e){}
     return {token:txt};}
   return null;
 }
 
 /* ---------- load ---------- */
-var FILE=null,KEYS=null,DATA=null,VIEWPASS=null;
+var FILE=null,KEYS=null,DATA=null,VIEWPASS=null,MODE='view',NOTIFY_FAIL=false;
 async function loadAll(){
   var f=await readJSON('data.json');FILE=(f&&f.v===1&&f.ct)?f:false;
   try{var k=await readJSON('keys.json');KEYS=(k&&Array.isArray(k.people)&&k.people.length)?k:null}catch(e){KEYS=null}
@@ -175,11 +175,11 @@ function showCounter(){
   var loggedToday=r[r.length-1]===t;
   app.append(
     el('section',{class:'hero'},el('div',{class:'num',text:String(cur)}),el('div',{class:'cap',text:(cur===1?'day':'days')+' since '+label}),el('div',{class:'sub',text:'Since '+fmt(rows[0].start)})),
-    KEYS?el('button',{class:'release',disabled:loggedToday,text:loggedToday?'Released today':'Release',onclick:openRelease}):null,
+    (KEYS&&MODE==='her')?el('button',{class:'release',disabled:loggedToday,text:loggedToday?'Released today':'Release',onclick:openRelease}):null,
     el('div',{class:'stats'},el('div',{class:'stat'},el('b',{text:pl(best)}),el('span',{text:'Longest streak'})),el('div',{class:'stat'},el('b',{text:String(r.length)}),el('span',{text:'Total entries'}))),
     el('h2',{text:'History'}),
     el('ol',null,rows.map(function(x,i){return el('li',null,el('div',null,fmt(x.start)+' → '+(x.end?fmt(x.end):'now'),i===0?el('span',{class:'live',text:'CURRENT'}):null),el('b',{text:pl(x.len)}))})),
-    el('div',{class:'foot'},el('button',{class:'link',text:'Forget passcode on this device',onclick:function(){store(KEY,null);DATA=null;VIEWPASS=null;showLock()}})));
+    el('div',{class:'foot'},el('button',{class:'link',text:'Forget passcode on this device',onclick:function(){store(KEY,null);DATA=null;VIEWPASS=null;MODE==='her'?herLock():showLock()}})));
 }
 function openRelease(){
   var cur=days(DATA.resets[DATA.resets.length-1],today());
@@ -210,10 +210,13 @@ function openRelease(){
         if(data.resets.indexOf(t)>=0){DATA=data;FILE=file;close();showCounter();return}
         data.resets.push(t);data.resets.sort();
         var nf=await encryptData(data,VIEWPASS);
-        try{await apiPut('data.json',JSON.stringify(nf),cur.sha,u.token,'Update');DATA=data;FILE=nf;break}
+        try{await apiPut('data.json',JSON.stringify(nf),cur.sha,u.token,'Update');DATA=data;FILE=nf;
+          if(u.topic){try{var nr=await fetch('https://ntfy.sh/'+u.topic,{method:'POST',body:u.note||'You\u2019re allowed to release'});if(!nr.ok)throw 0}catch(e){NOTIFY_FAIL=true}}
+          break}
         catch(e){if(attempt===0&&(e.status===409||e.status===422))continue;throw e}
       }
       close();showCounter();
+      if(NOTIFY_FAIL){NOTIFY_FAIL=false;app.prepend(el('p',{class:'msg center',text:'Released, but the notification didn\u2019t send.'}))}
     }catch(e){m.textContent=e&&e.name==='OperationError'?'The passcode has changed. Reload and unlock again.':apiError(e);}
     finally{if(document.body.contains(go)){go.disabled=cancel.disabled=false;go.textContent='Release'}}
   }
@@ -225,6 +228,31 @@ async function startViewer(){
   var saved=recall(KEY);
   if(saved){try{DATA=await decryptData(FILE,saved);VIEWPASS=saved;showCounter();return}catch(e){store(KEY,null)}}
   showLock();
+}
+
+/* ================= HER PAGE (#k) ================= */
+function herLock(msg){
+  app.textContent='';
+  var input=el('input',{type:'password',autocomplete:'current-password',placeholder:'Passcode'});
+  var m=el('p',{class:'msg',text:msg||''});
+  var btn=el('button',{class:'primary',type:'submit',text:'Open'});
+  app.append(el('div',{style:'height:80px'}),
+    el('form',{onsubmit:async function(ev){ev.preventDefault();btn.disabled=true;m.textContent='';
+      try{
+        var u=await unlockToken(KEYS,input.value);
+        if(!u){m.textContent='Wrong passcode';btn.disabled=false;input.select();return}
+        var vp=u.view;
+        if(!vp){m.textContent='This passcode needs re-adding on the setup screen';btn.disabled=false;return}
+        DATA=await decryptData(FILE,vp);VIEWPASS=vp;store(KEY,vp);showCounter();
+      }catch(e){m.textContent='Couldn\u2019t open. Try again.';btn.disabled=false;}}},input,btn,m));
+  input.focus();
+}
+async function startHer(){
+  try{await loadAll()}catch(e){app.textContent='';app.append(el('p',{class:'center muted',text:'Couldn\u2019t load. Check your connection and refresh.'}));return}
+  if(!FILE||!KEYS){herLock();return}
+  var saved=recall(KEY);
+  if(saved){try{DATA=await decryptData(FILE,saved);VIEWPASS=saved;showCounter();return}catch(e){store(KEY,null)}}
+  herLock();
 }
 
 /* ================= OWNER (#edit) ================= */
@@ -296,11 +324,14 @@ function renderEditor(){
     if(!TOKEN)return;
     var people=(KEYS&&KEYS.people)||[];
     var pl_=el('ol');
-    people.forEach(function(p,i){pl_.append(el('li',null,el('span',{text:'Person '+(i+1)}),el('button',{class:'x',type:'button',text:'Remove',onclick:async function(){
+    people.forEach(function(p,i){pl_.append(el('li',null,el('span',{text:'Release passcode '+(i+1)}),el('button',{class:'x',type:'button',text:'Remove',onclick:async function(){
       var next=people.slice();next.splice(i,1);await saveKeys(next,'Update');}})))});
-        var np=el('input',{type:'password',autocomplete:'off',placeholder:'Their release passcode (8+ characters)'});
+        var np=el('input',{type:'password',autocomplete:'off',placeholder:'Release passcode (8+ characters)'});
     var np2=el('input',{type:'password',autocomplete:'off',placeholder:'Repeat it'});
     var pm=el('p',{class:'msg'});
+    var rnd=Array.from(crypto.getRandomValues(new Uint8Array(18))).map(function(x){return 'abcdefghijkmnopqrstuvwxyz23456789'[x%33]}).join('');
+    var topic=el('input',{type:'text',autocomplete:'off',autocapitalize:'off',value:rnd});
+    var note=el('input',{type:'text',maxlength:'120',value:'You\u2019re allowed to release'});
     async function saveKeys(next,msg){
       pm.textContent='';
       try{
@@ -320,15 +351,18 @@ function renderEditor(){
           FILE=nf;saveMsg.textContent='Saved. Live for everyone now.';
         }catch(e){saveMsg.textContent=apiError(e)}b.disabled=false;}}),
       saveMsg,
-      el('h2',{text:'People who can release'}),
-      people.length?pl_:el('p',{class:'muted',text:'Nobody yet.'}),
-      el('div',{class:'card'},el('b',{text:'Add a person'}),np,np2,pm,
-        el('button',{type:'button',text:'Add person',onclick:async function(){
+      el('h2',{text:'Release passcodes'}),
+      people.length?pl_:el('p',{class:'muted',text:'None yet.'}),
+      el('div',{class:'card'},el('b',{text:'Add a release passcode'}),np,np2,
+        el('label',null,'Notification channel (subscribe to this in the ntfy app)',topic),
+        el('label',null,'Notification text',note),pm,
+        el('button',{type:'button',text:'Add',onclick:async function(){
           pm.textContent='';
           if(np.value.length<8){pm.textContent='Use at least 8 characters';return}
           if(np.value!==np2.value){pm.textContent='Passcodes don’t match';return}
           for(var i=0;i<people.length;i++){try{await unseal(people[i],np.value);pm.textContent='That passcode is already used — pick a different one';return}catch(e){}}
-          var RR=repo();var box=await seal(JSON.stringify({t:TOKEN,o:RR.o,r:RR.r}),np.value);
+          var tp=topic.value.trim();if(tp&&!/^[A-Za-z0-9_-]{16,64}$/.test(tp)){pm.textContent='Notification channel: 16\u201364 letters/numbers';return}
+          var RR=repo();var box=await seal(JSON.stringify({t:TOKEN,o:RR.o,r:RR.r,v:EDPASS,n:tp,m:note.value.trim().slice(0,120)||'You\u2019re allowed to release'}),np.value);
           await saveKeys(people.concat(box),'Update');}})));
   }
 
@@ -360,7 +394,9 @@ function renderEditor(){
 function route(){
   document.querySelectorAll('.veil').forEach(function(v){v.remove()});
   if(!(window.crypto&&crypto.subtle)){app.textContent='';app.append(el('p',{class:'center muted',text:'This page needs a secure (https) link.'}));return}
-  if(location.hash==='#edit')startEditor();else startViewer();
+  if(location.hash==='#edit'){MODE='edit';startEditor()}
+  else if(location.hash==='#k'){MODE='her';startHer()}
+  else{MODE='view';startViewer()}
 }
 window.addEventListener('hashchange',route);
 document.addEventListener('visibilitychange',function(){
