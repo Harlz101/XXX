@@ -563,7 +563,12 @@ async function start_(){
   if(!C){app.textContent='';return}
   if(C.role==='her'&&!(C.exp>Date.now())){var hasBox=false;try{hasBox=!!localStorage.getItem('x-v')}catch(e){}C=null;setCred(null);
     if(hasBox)return lockPage();app.textContent='';return}
-  try{await load()}catch(e){app.textContent='';add(el('p',{class:'center muted',style:'margin-top:80px',text:errText(e)}));return}
+  try{await load()}catch(e){app.textContent='';add(el('p',{class:'center muted',style:'margin-top:80px',text:errText(e)}));
+    if(e&&(e.name==='OperationError'||e.status===401||e.status===404)){var own=C.role==='owner';
+      add(el('button',{style:'margin-top:16px',text:own?'Set up this phone again':'Clear this phone',onclick:function(){
+        setCred(null);try{localStorage.removeItem('x-v')}catch(_){}C=null;DATA=null;
+        if(own){history.replaceState(null,'',location.pathname+'#setup');start_()}else{app.textContent='';add(el('p',{class:'center muted',style:'margin-top:80px',text:'Cleared. Open a new link to set this phone up.'}))}}}));}
+    return}
   if(h==='#reset'&&C.role==='owner')return resetPage();
   render();
 }
