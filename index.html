@@ -138,8 +138,8 @@ function confirmRelease(){
 function ownerPage(){
   var s=stats();app.textContent='';
   var out=el('div',{class:'card',style:'padding:0;border:0;margin:0'});
+  if(s.today)app.append(el('div',{class:'banner',role:'status',text:'✅ You’re allowed to release'}));
   app.append(
-    s.today?el('div',{class:'banner',role:'status',text:'✅ You’re allowed to release'}):null,
     el('section',{class:'hero'},el('div',{class:'num',text:String(s.cur)}),el('div',{class:'cap',text:s.cur===1?'day':'days'})),
     el('div',{class:'card'},el('div',{class:'stat'},el('span',{class:'muted',text:'Longest streak'}),el('b',{text:pl(s.best)}))),
     el('div',{class:'card',style:'margin-top:24px'},el('b',{text:'Add user'}),
