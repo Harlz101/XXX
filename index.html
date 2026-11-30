@@ -16,6 +16,29 @@ main{max-width:420px;margin:0 auto;padding:64px 20px 40px}
 .hero{text-align:center;margin-bottom:32px}
 .num{font-size:clamp(104px,34vw,168px);font-weight:800;line-height:1;letter-spacing:-.05em;font-variant-numeric:tabular-nums}
 .clock{font-size:1.5rem;font-weight:600;font-variant-numeric:tabular-nums;margin-top:6px;white-space:pre}
+.banner.b-ok{background:var(--accent);color:var(--accent-fg)}
+.banner.b-off{background:#2563eb;color:#fff}
+.banner.b-lock{background:var(--fg);color:var(--bg)}
+.banner{margin-bottom:12px}
+h2{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:28px 2px 10px}
+.stack{display:grid;gap:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.tile b{display:block;font-size:1.125rem;font-variant-numeric:tabular-nums}
+.tile span{color:var(--muted);font-size:.75rem}
+ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+li{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:11px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:.875rem}
+li b{white-space:nowrap;font-variant-numeric:tabular-nums}
+li b.note{white-space:normal;text-align:right;font-weight:500;color:var(--muted)}
+.req{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:8px;margin-bottom:10px}
+.req-top{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.req-top b{overflow-wrap:anywhere}
+.chip{font-size:.6875rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;border-radius:99px;padding:3px 9px;white-space:nowrap;background:var(--line);color:var(--muted)}
+.chip.pending{background:#fef3c7;color:#92400e}.chip.approved{background:#ccfbf1;color:#115e59}.chip.denied{background:#fee2e2;color:#991b1b}
+b.sm{font-size:.9375rem;text-align:right}
+button.small{min-height:40px;font-size:.875rem}
+button.danger{background:var(--danger);color:#fff;border-color:transparent}
+.warn{color:#d97706;font-weight:600;margin:0;text-align:center}
 .banner small{display:block;font-weight:500;font-size:.875rem;opacity:.85}
 .cap{font-size:1.125rem;font-weight:600;color:var(--muted);margin-top:6px}
 .muted{color:var(--muted);font-size:.875rem}
@@ -24,7 +47,7 @@ main{max-width:420px;margin:0 auto;padding:64px 20px 40px}
 .stat{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
 .stat b{font-size:1.375rem;font-variant-numeric:tabular-nums}
 label{display:grid;gap:5px;font-size:.8125rem;color:var(--muted)}
-input{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:0 12px;width:100%;min-width:0}
+input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:12px;min-height:46px;padding:0 12px;width:100%;min-width:0}
 button{appearance:none;font:inherit;font-weight:600;min-height:48px;padding:0 16px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer;width:100%}
 button:disabled{opacity:.55;cursor:default}
 button.primary{background:var(--accent);color:var(--accent-fg);border-color:transparent}
@@ -46,6 +69,7 @@ button.big{min-height:60px;font-size:1.125rem;background:var(--fg);color:var(--b
 (function(){
 'use strict';
 var app=document.getElementById('app');
+function add(){for(var i=0;i<arguments.length;i++){var a=arguments[i];if(a!=null&&a!==false)app.append(a)}}
 var RE=/^\d{4}-\d{2}-\d{2}$/, LS='x-c', enc=new TextEncoder(), dec=new TextDecoder();
 
 /* ---------- small helpers ---------- */
@@ -106,65 +130,211 @@ function errText(e){var s=e&&e.status;
 
 /* ---------- shared state ---------- */
 var C=null,DATA=null,SHA=null;
-async function load(){var g=await getJSON(C,'data.json');if(!g||g.json.v!==2)throw {status:404};SHA=g.sha;DATA=await decData(g.json,C.k);}
-async function addRelease(){
-  var t=Date.now();
+function norm(d){
+  d=d||{};
+  d.requests=Array.isArray(d.requests)?d.requests.filter(function(r){return r&&typeof r.id==='string'&&typeof r.at==='number'}):[];
+  d.goal=typeof d.goal==='number'?d.goal:null;
+  d.perm=d.perm&&typeof d.perm.at==='number'?d.perm:null;
+  return d;
+}
+async function load(){var g=await getJSON(C,'data.json');if(!g||g.json.v!==2)throw {status:404};SHA=g.sha;DATA=norm(await decData(g.json,C.k));}
+/* read the latest, apply a change, save; retry once if both phones saved at the same moment */
+async function mutate(fn){
   for(var i=0;i<2;i++){
-    await load();if(DATA.resets.some(function(x){return Math.abs(x-t)<60000}))return;
-    var next=Object.assign({},DATA,{resets:DATA.resets.concat(t).sort(function(a,b){return a-b})});
-    try{await putJSON(C,'data.json',await encData(next,C.k),SHA);DATA=next;return}
+    await load();
+    var next=norm(JSON.parse(JSON.stringify(DATA)));
+    if(fn(next)===false)return false;
+    next.resets.sort(function(a,b){return a-b});
+    next.requests=next.requests.slice(-60);
+    try{await putJSON(C,'data.json',await encData(next,C.k),SHA);DATA=next;return true}
     catch(e){if(i===0&&(e.status===409||e.status===422))continue;throw e}
   }
 }
-function stats(){var r=DATA.resets,now=Date.now(),last=r[r.length-1],cur=Math.max(0,now-last),best=cur;
-  for(var i=1;i<r.length;i++)best=Math.max(best,r[i]-r[i-1]);return {cur:cur,best:best,last:last,recent:cur<864e5}}
+function stats(){var r=DATA.resets,now=Date.now(),last=r[r.length-1],cur=Math.max(0,now-last),best=cur,sum=0,n=0;
+  for(var i=1;i<r.length;i++){var l=r[i]-r[i-1];best=Math.max(best,l);sum+=l;n++}
+  return {cur:cur,best:best,last:last,avg:n?sum/n:null,count:n}}
 function parts(ms){ms=Math.max(0,ms);var s=Math.floor(ms/1000);return {d:Math.floor(s/86400),h:Math.floor(s%86400/3600),m:Math.floor(s%3600/60),s:s%60}}
 function p2(n){return String(n).padStart(2,'0')}
-function dur(ms){var t=parts(ms);return t.d+'d '+t.h+'h '+p2(t.m)+'m'}
+function dur(ms){var t=parts(ms);return (t.d?t.d+'d ':'')+(t.d||t.h?t.h+'h ':'')+p2(t.m)+'m'}
 function ago(ms){var t=parts(ms);return t.d?pl(t.d)+' ago':t.h?t.h+'h '+t.m+'m ago':t.m?t.m+'m ago':'just now'}
 function when(ms){return new Date(ms).toLocaleString(undefined,{weekday:'short',day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}
+function clockTime(ms){return new Date(ms).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}
+function sameDay(a,b){return new Date(a).toDateString()===new Date(b).toDateString()}
+function range(a,b){return when(a)+' → '+(sameDay(a,b)?clockTime(b):when(b))}
+function localInput(ms){var d=new Date(ms);d.setSeconds(0,0);return new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16)}
+function untilMidnight(){var d=new Date();d.setHours(24,0,0,0);return d.getTime()}
+function uid(){return randCode(10)}
+function find(d,id){return d.requests.filter(function(r){return r.id===id})[0]}
+function pending(){return DATA.requests.filter(function(r){return r.status==='pending'}).sort(function(a,b){return a.at-b.at})}
+function activeOff(){var n=Date.now();return DATA.requests.filter(function(r){return r.type==='off'&&r.status==='approved'&&r.from<=n&&n<r.to}).sort(function(a,b){return a.to-b.to})[0]||null}
+function upcomingOff(){var n=Date.now();return DATA.requests.filter(function(r){return r.type==='off'&&r.status==='approved'&&r.from>n}).sort(function(a,b){return a.from-b.from})[0]||null}
+function permNow(){var p=DATA.perm,n=Date.now();if(!p)return null;if(p.until)return n<p.until?p:null;return n-p.at<864e5?p:null}
+function locked(){return DATA.goal&&DATA.goal>Date.now()}
+
 /* the live timer: big days + ticking hh:mm:ss */
+var TICK=null;setInterval(function(){if(TICK)TICK()},1000);
 function timer(from,caption){
   var num=el('div',{class:'num'}),clock=el('div',{class:'clock'});
   function paint(){var t=parts(Date.now()-from);num.textContent=String(t.d);clock.textContent=(t.d===1?'day':'days')+'  '+p2(t.h)+':'+p2(t.m)+':'+p2(t.s)}
   paint();TICK=paint;
   return el('section',{class:'hero'},num,clock,caption?el('div',{class:'cap',text:caption}):null);
 }
-var TICK=null;setInterval(function(){if(TICK)TICK()},1000);
+function banner(cls,title,sub){return el('div',{class:'banner '+cls,role:'status'},title,sub?el('small',{text:sub}):null)}
+
+/* ---------- bottom sheet ---------- */
+function sheet(title,body,okText,onOk,danger){
+  var m=el('p',{class:'msg'}),no=el('button',{type:'button',text:'Cancel',onclick:close}),
+    yes=el('button',{class:danger?'danger':'primary',type:'button',text:okText,onclick:async function(){
+      yes.disabled=no.disabled=true;yes.textContent='Saving…';m.textContent='';
+      try{var r=await onOk(m);if(r===false&&m.textContent){yes.disabled=no.disabled=false;yes.textContent=okText;return}close();render()}
+      catch(e){m.textContent=errText(e);yes.disabled=no.disabled=false;yes.textContent=okText}}});
+  var veil=el('div',{class:'veil',onclick:function(e){if(e.target===veil&&!yes.disabled)close()}},
+    el('div',{class:'sheet',role:'dialog','aria-modal':'true'},el('h3',{text:title}),body,m,el('div',{class:'two'},no,yes)));
+  function close(){veil.remove()}
+  document.body.append(veil);
+  var f=veil.querySelector('input,select');if(f&&f.type!=='datetime-local')f.focus();
+  return close;
+}
+function stack(){var s=el('div',{class:'stack'});for(var i=0;i<arguments.length;i++)if(arguments[i])s.append(arguments[i]);return s}
+function select(opts,val){var s=el('select');opts.forEach(function(o){s.append(el('option',{value:String(o[0])},o[1]))});if(val!=null)s.value=String(val);return s}
+function render(){if(!C||!DATA)return;C.role==='owner'?ownerPage():herPage()}
+
+/* ---------- requests list ---------- */
+var STATUS={pending:'Waiting',approved:'Approved',denied:'Denied',cancelled:'Cancelled'};
+function reqCard(r,role){
+  var title=(r.type==='release'?'Release':'Time off')+(r.note?' · '+r.note:'');
+  var sub=r.type==='off'?range(r.from,r.to):'Asked '+ago(Date.now()-r.at);
+  var actions=null;
+  if(r.status==='pending'&&role==='her')actions=el('div',{class:'two'},
+    el('button',{type:'button',text:'Deny',onclick:function(){denySheet(r)}}),
+    el('button',{class:'primary',type:'button',text:'Approve',onclick:function(){r.type==='release'?allowSheet(r):approveOffSheet(r)}}));
+  if(r.status==='pending'&&role==='owner')actions=el('button',{type:'button',class:'small',text:'Cancel request',onclick:function(){
+    sheet('Cancel this request?',el('p',{class:'muted',text:title}),'Cancel request',function(){return mutate(function(d){var x=find(d,r.id);if(!x||x.status!=='pending')return false;x.status='cancelled';x.decidedAt=Date.now()})},true)}});
+  return el('div',{class:'req'},
+    el('div',{class:'req-top'},el('b',{text:title}),el('span',{class:'chip '+r.status,text:STATUS[r.status]||r.status})),
+    el('div',{class:'muted',text:sub}),actions);
+}
+
+/* ---------- her actions ---------- */
+function windowPicker(){
+  var s=select([['0','No time limit'],['3600000','1 hour'],['10800000','3 hours'],['mid','Until midnight']],'0');
+  return {node:el('label',null,'Allowed for',s),value:function(){return s.value==='mid'?untilMidnight():s.value==='0'?null:Date.now()+Number(s.value)}};
+}
+function allowSheet(req){
+  var w=windowPicker();
+  sheet(req?'Approve release?':'Allow his release?',
+    stack(req&&req.note?el('p',{class:'muted',text:'His note: '+req.note}):null,
+      el('p',{class:'muted',text:'This resets his streak to 0.'}),
+      locked()?el('p',{class:'warn',text:'⚠️ He’s locked until '+when(DATA.goal)+'.'}):null,
+      w.node),
+    'Allow',function(){var until=w.value(),now=Date.now();
+      return mutate(function(d){
+        if(req){var x=find(d,req.id);if(!x||x.status!=='pending')return false;x.status='approved';x.decidedAt=now}
+        d.resets.push(now);d.perm={at:now,until:until};
+      })});
+}
+function approveOffSheet(r){
+  sheet('Approve time off?',stack(el('p',{class:'muted',text:(r.note||'Time off')+' · '+range(r.from,r.to)})),'Approve',
+    function(){return mutate(function(d){var x=find(d,r.id);if(!x||x.status!=='pending')return false;x.status='approved';x.decidedAt=Date.now()})});
+}
+function denySheet(r){
+  sheet('Deny request?',el('p',{class:'muted',text:(r.type==='release'?'Release':'Time off')+(r.note?' · '+r.note:'')}),'Deny',
+    function(){return mutate(function(d){var x=find(d,r.id);if(!x||x.status!=='pending')return false;x.status='denied';x.decidedAt=Date.now()})},true);
+}
+function lockSheet(){
+  var inp=el('input',{type:'datetime-local',min:localInput(Date.now()),value:locked()?localInput(DATA.goal):localInput(Date.now()+7*864e5)});
+  var close=sheet('Lock until',stack(el('p',{class:'muted',text:'He isn’t allowed to release before this.'}),inp,
+      locked()?el('button',{type:'button',class:'small',text:'Remove lock',onclick:async function(ev){ev.currentTarget.disabled=true;
+        try{await mutate(function(d){d.goal=null});close();render()}catch(e){ev.currentTarget.disabled=false}}}):null),
+    'Save',function(m){var t=new Date(inp.value).getTime();
+      if(!isFinite(t)||t<=Date.now()){m.textContent='Pick a future date and time';return false}
+      return mutate(function(d){d.goal=t})});
+}
+
+/* ---------- his actions ---------- */
+function requestReleaseSheet(){
+  var note=el('input',{type:'text',maxlength:'140',placeholder:'Note (optional)'});
+  sheet('Request release',stack(locked()?el('p',{class:'warn',text:'🔒 Locked until '+when(DATA.goal)+'.'}):null,note),'Send',
+    function(){return mutate(function(d){
+      d.requests=d.requests.map(function(x){if(x.type==='release'&&x.status==='pending'){x.status='cancelled';x.decidedAt=Date.now()}return x});
+      d.requests.push({id:uid(),type:'release',note:note.value.trim().slice(0,140),at:Date.now(),status:'pending'})})});
+}
+function requestOffSheet(){
+  var why=el('input',{type:'text',maxlength:'80',placeholder:'e.g. training'});
+  var from=el('input',{type:'datetime-local',value:localInput(Date.now())});
+  var len=select([[30,'30 minutes'],[60,'1 hour'],[90,'1.5 hours'],[120,'2 hours'],[180,'3 hours'],[240,'4 hours'],[360,'6 hours'],[720,'12 hours'],[1440,'24 hours']],60);
+  sheet('Request time off',stack(el('label',null,'Reason',why),el('label',null,'Starting',from),el('label',null,'For',len)),'Send',
+    function(m){
+      if(!why.value.trim()){m.textContent='Add a reason';return false}
+      var f=new Date(from.value).getTime();if(!isFinite(f)){m.textContent='Pick a start time';return false}
+      return mutate(function(d){d.requests.push({id:uid(),type:'off',note:why.value.trim().slice(0,80),from:f,to:f+Number(len.value)*6e4,at:Date.now(),status:'pending'})});
+    });
+}
+
+/* ---------- stats + history (both pages) ---------- */
+function historyBlock(){
+  var s=stats(),r=DATA.resets,rows=[];
+  for(var i=r.length-1;i>=1;i--)rows.push({at:r[i],len:r[i]-r[i-1]});
+  var offs=DATA.requests.filter(function(x){return x.type==='off'&&x.status==='approved'}).sort(function(a,b){return b.from-a.from}).slice(0,10);
+  var frag=document.createDocumentFragment();
+  frag.append(el('h2',{text:'Stats'}),
+    el('div',{class:'grid'},
+      el('div',{class:'tile'},el('b',{text:dur(s.best)}),el('span',{text:'Longest'})),
+      el('div',{class:'tile'},el('b',{text:s.avg==null?'—':dur(s.avg)}),el('span',{text:'Average'})),
+      el('div',{class:'tile'},el('b',{text:String(s.count)}),el('span',{text:'Releases'})),
+      el('div',{class:'tile'},el('b',{text:String(DATA.requests.filter(function(x){return x.type==='off'&&x.status==='approved'}).length)}),el('span',{text:'Time off approved'}))));
+  frag.append(el('h2',{text:'Release history'}));
+  if(!rows.length)frag.append(el('p',{class:'muted',text:'No releases yet.'}));
+  else{var ol=el('ol');rows.slice(0,15).forEach(function(x){ol.append(el('li',null,el('span',{text:when(x.at)}),el('b',{text:'after '+dur(x.len)})))});frag.append(ol)}
+  if(offs.length){
+    frag.append(el('h2',{text:'Time off'}));
+    var ol2=el('ol');offs.forEach(function(x){ol2.append(el('li',null,el('span',{text:range(x.from,x.to)}),el('b',{class:'note',text:x.note||''})))});frag.append(ol2);
+  }
+  return frag;
+}
+function requestsBlock(role){
+  var list=role==='her'?pending():DATA.requests.slice().sort(function(a,b){return b.at-a.at}).filter(function(x,i){return x.status==='pending'||i<6});
+  if(!list.length)return null;
+  var f=document.createDocumentFragment();
+  f.append(el('h2',{text:role==='her'?'He’s asking':'Your requests'}));
+  list.forEach(function(r){f.append(reqCard(r,role))});
+  return f;
+}
 
 /* ================= HER PAGE ================= */
 function herPage(){
-  var s=stats();app.textContent='';
-  app.append(
-    timer(s.last,'since his last release'),
-    el('div',{class:'card'},el('div',{class:'stat'},el('span',{class:'muted',text:'You last allowed'}),el('b',{style:'font-size:1rem;text-align:right',text:when(s.last)}))),
-    el('button',{class:'big',style:'margin-top:16px',text:'Allow his release',onclick:confirmRelease}));
-  if(s.cur<6e4)app.append(el('p',{class:'center muted',style:'margin-top:12px',text:'✅ Allowed just now'}));
-}
-function confirmRelease(){
-  var m=el('p',{class:'msg'}),no=el('button',{type:'button',text:'Cancel',onclick:close}),
-      yes=el('button',{class:'primary',type:'button',text:'Allow',onclick:async function(){
-        yes.disabled=no.disabled=true;yes.textContent='Saving…';m.textContent='';
-        try{await addRelease();close();herPage()}catch(e){m.textContent=errText(e);yes.disabled=no.disabled=false;yes.textContent='Allow'}}});
-  var veil=el('div',{class:'veil',onclick:function(e){if(e.target===veil&&!yes.disabled)close()}},
-    el('div',{class:'sheet',role:'dialog','aria-modal':'true'},el('h3',{text:'Allow his release?'}),
-      el('p',{class:'muted',text:'This resets his streak to 0.'}),m,el('div',{class:'two'},no,yes)));
-  function close(){veil.remove()}
-  document.body.append(veil);
+  var s=stats(),p=permNow(),off=activeOff(),soon=upcomingOff();app.textContent='';
+  var rq=requestsBlock('her');if(rq)add(rq);
+  if(p)add(banner('b-ok','✅ He’s allowed to release',p.until?'Until '+clockTime(p.until)+' · '+dur(p.until-Date.now())+' left':'Allowed '+ago(Date.now()-p.at)));
+  if(off)add(banner('b-off','🟢 On time off · '+(off.note||''),'Until '+clockTime(off.to)));
+  add(timer(s.last,'since his last release'),
+    el('div',{class:'card'},
+      el('div',{class:'stat'},el('span',{class:'muted',text:'You last allowed'}),el('b',{class:'sm',text:when(s.last)})),
+      el('div',{class:'stat'},el('span',{class:'muted',text:'Locked until'}),el('b',{class:'sm',text:locked()?when(DATA.goal):'Not set'})),
+      soon?el('div',{class:'stat'},el('span',{class:'muted',text:'Next time off'}),el('b',{class:'sm',text:range(soon.from,soon.to)})):null,
+      el('button',{type:'button',class:'small',text:locked()?'Change lock':'Set lock-until',onclick:lockSheet})),
+    el('button',{class:'big',style:'margin-top:12px',text:'Allow his release',onclick:function(){allowSheet(null)}}),
+    historyBlock());
 }
 
 /* ================= HIS PAGE ================= */
 function ownerPage(){
-  var s=stats();app.textContent='';
-  var out=el('div',{class:'card',style:'padding:0;border:0;margin:0'});
-  if(s.recent)app.append(el('div',{class:'banner',role:'status'},'✅ You’re allowed to release',el('small',{text:'Allowed '+ago(s.cur)})));
-  app.append(
-    timer(s.last,null),
-    el('div',{class:'card'},el('div',{class:'stat'},el('span',{class:'muted',text:'Longest streak'}),el('b',{text:dur(s.best)}))),
-    el('div',{class:'card',style:'margin-top:24px'},el('b',{text:'Add user'}),
+  var s=stats(),p=permNow(),off=activeOff(),soon=upcomingOff();app.textContent='';
+  if(p)add(banner('b-ok','✅ You’re allowed to release',p.until?'Until '+clockTime(p.until)+' · '+dur(p.until-Date.now())+' left':'Allowed '+ago(Date.now()-p.at)));
+  if(off)add(banner('b-off','🟢 Time off approved · '+(off.note||''),'Until '+clockTime(off.to)+' · '+dur(off.to-Date.now())+' left'));
+  if(locked())add(banner('b-lock','🔒 Locked until '+when(DATA.goal),dur(DATA.goal-Date.now())+' to go'));
+  var out=el('div',{class:'stack'});
+  add(timer(s.last,null),
+    soon?el('p',{class:'center muted',text:'Next time off: '+(soon.note?soon.note+' · ':'')+range(soon.from,soon.to)}):null,
+    el('div',{class:'two',style:'margin:4px 0 8px'},
+      el('button',{class:'primary',type:'button',text:'Request release',onclick:requestReleaseSheet}),
+      el('button',{type:'button',text:'Request time off',onclick:requestOffSheet})));
+  var rq=requestsBlock('owner');if(rq)add(rq);
+  add(historyBlock(),
+    el('div',{class:'card',style:'margin-top:28px'},el('b',{text:'Add user'}),
       el('p',{class:'muted',style:'margin:0',text:'Makes a one-time link. Whoever opens it gets the release page on their phone.'}),
       out,
-      el('button',{class:'primary',text:'Create link',onclick:async function(ev){
+      el('button',{text:'Create link',onclick:async function(ev){
         var b=ev.currentTarget;b.disabled=true;out.textContent='';
         try{
           var code=randCode(16);
@@ -208,20 +378,20 @@ function setupPage(){
       }
       setCred(c);C=c;
       app.textContent='';
-      app.append(el('div',{class:'card'},el('b',{text:'Done. Save this recovery code'}),
+      add(el('div',{class:'card'},el('b',{text:'Done. Save this recovery code'}),
         el('p',{class:'muted',style:'margin:0',text:'You only need it to set up another phone of yours. Keep it with your token.'}),
         el('div',{class:'code',text:c.k}),
         el('button',{class:'primary',text:'Saved it — continue',onclick:function(){history.replaceState(null,'',location.pathname);start_()}})));
     }catch(e){m.textContent=e&&e.name==='OperationError'?'Wrong recovery code':errText(e);btn.disabled=false}
   };
-  app.append(el('div',{class:'card'},el('b',{text:'Set up'}),
+  add(el('div',{class:'card'},el('b',{text:'Set up'}),
     el('label',null,'GitHub token',tok),el('label',null,'Repo',rp),el('label',null,'Last release (new setup only)',start),
     el('label',null,'Recovery code',rec),m,btn));
 }
 
 /* ================= INVITE LINK (#k-code) ================= */
 async function redeem(code){
-  app.textContent='';app.append(el('p',{class:'center muted',style:'margin-top:80px',text:'Setting up…'}));
+  app.textContent='';add(el('p',{class:'center muted',style:'margin-top:80px',text:'Setting up…'}));
   var R=detectRepo();
   try{
     if(!R)throw 0;
@@ -234,7 +404,7 @@ async function redeem(code){
     }
   }catch(e){}
   history.replaceState(null,'',location.pathname);
-  app.textContent='';app.append(el('p',{class:'center muted',style:'margin-top:80px',text:'This link has already been used or has expired.'}));
+  app.textContent='';add(el('p',{class:'center muted',style:'margin-top:80px',text:'This link has already been used or has expired.'}));
 }
 
 /* ---------- her passcode: remembered on this phone for 30 days ---------- */
@@ -244,7 +414,7 @@ function choosePass(c,usedCt){
   var a=el('input',{type:'password',autocomplete:'new-password',placeholder:'Choose a passcode'});
   var b=el('input',{type:'password',autocomplete:'new-password',placeholder:'Repeat it'});
   var m=el('p',{class:'msg'}),btn=el('button',{class:'primary',type:'submit',text:'Save'});
-  app.append(el('form',{class:'card',onsubmit:async function(ev){ev.preventDefault();m.textContent='';
+  add(el('form',{class:'card',onsubmit:async function(ev){ev.preventDefault();m.textContent='';
       if(a.value.length<4){m.textContent='Use at least 4 characters';return}
       if(a.value!==b.value){m.textContent='They don\u2019t match';return}
       btn.disabled=true;btn.textContent='Saving\u2026';
@@ -262,7 +432,7 @@ function lockPage(){
   app.textContent='';
   var a=el('input',{type:'password',autocomplete:'current-password',placeholder:'Passcode'});
   var m=el('p',{class:'msg'}),btn=el('button',{class:'primary',type:'submit',text:'Open'});
-  app.append(el('div',{style:'height:60px'}),el('form',{class:'card',onsubmit:async function(ev){ev.preventDefault();m.textContent='';btn.disabled=true;
+  add(el('div',{style:'height:60px'}),el('form',{class:'card',onsubmit:async function(ev){ev.preventDefault();m.textContent='';btn.disabled=true;
       try{var box=JSON.parse(localStorage.getItem('x-v'));var c=JSON.parse(await unseal(box,a.value));
         c.role='her';c.exp=Date.now()+DAYS30;setCred(c);start_();}
       catch(e){m.textContent='Wrong passcode';btn.disabled=false;a.select()}}},a,m,btn));
@@ -273,7 +443,7 @@ function lockPage(){
 async function start_(){
   document.querySelectorAll('.veil').forEach(function(v){v.remove()});
   var h=location.hash;
-  if(!(window.crypto&&crypto.subtle)){app.textContent='';app.append(el('p',{class:'center muted',text:'Open this from its https link.'}));return}
+  if(!(window.crypto&&crypto.subtle)){app.textContent='';add(el('p',{class:'center muted',text:'Open this from its https link.'}));return}
   if(/^#k-[a-z0-9]{8,}$/.test(h)&&!getCred())return redeem(h.slice(3));
   if(/^#k-/.test(h))history.replaceState(null,'',location.pathname);
   if(h==='#setup'&&!getCred())return setupPage();
@@ -281,17 +451,19 @@ async function start_(){
   if(!C){app.textContent='';return}
   if(C.role==='her'&&!(C.exp>Date.now())){var hasBox=false;try{hasBox=!!localStorage.getItem('x-v')}catch(e){}C=null;setCred(null);
     if(hasBox)return lockPage();app.textContent='';return}
-  try{await load()}catch(e){app.textContent='';app.append(el('p',{class:'center muted',style:'margin-top:80px',text:errText(e)}));return}
-  C.role==='owner'?ownerPage():herPage();
+  try{await load()}catch(e){app.textContent='';add(el('p',{class:'center muted',style:'margin-top:80px',text:errText(e)}));return}
+  render();
 }
+function busy(){var a=document.activeElement;return document.querySelector('.veil')||document.querySelector('.code')||(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))}
 function refresh(){
   if(C&&C.role==='her'&&!(C.exp>Date.now())&&!document.hidden){start_();return}
-  if(document.hidden||!C||!DATA||document.querySelector('.veil')||document.querySelector('.code'))return;
-  load().then(function(){if(!document.querySelector('.veil')&&!document.querySelector('.code'))C.role==='owner'?ownerPage():herPage()}).catch(function(){});
+  if(document.hidden||!C||!DATA||busy())return;
+  var y=window.scrollY;
+  load().then(function(){if(!busy()){render();window.scrollTo(0,y)}}).catch(function(){});
 }
 window.addEventListener('hashchange',start_);
 document.addEventListener('visibilitychange',refresh);
-setInterval(refresh,60000);
+setInterval(refresh,45000);
 start_();
 })();
 </script>
