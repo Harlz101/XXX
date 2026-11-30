@@ -44,6 +44,12 @@ button.danger{background:var(--danger);color:#fff;border-color:transparent}
 .fix[open] summary{margin-bottom:6px}
 .fix li span{min-width:0;overflow-wrap:anywhere}
 button.x{width:auto;min-height:34px;padding:0 12px;font-size:.8125rem;color:var(--danger)}
+.banner.b-slip{background:#dc2626;color:#fff;display:grid;gap:6px}
+.banner .ack{background:#fff;color:#dc2626;border:0;width:auto;justify-self:center;padding:0 18px;margin-top:4px}
+button.red{background:#dc2626;color:#fff;border-color:transparent;min-height:56px;font-size:1.0625rem;margin-top:8px}
+.tile.slip{grid-column:1/-1}
+.tile.slip b{color:#dc2626}
+li.slip{border-color:#dc2626}
 .warn{color:#d97706;font-weight:600;margin:0;text-align:center}
 .banner small{display:block;font-weight:500;font-size:.875rem;opacity:.85}
 .cap{font-size:1.125rem;font-weight:600;color:var(--muted);margin-top:6px}
@@ -143,6 +149,7 @@ function norm(d){
   d.requests=Array.isArray(d.requests)?d.requests.filter(function(r){return r&&typeof r.id==='string'&&typeof r.at==='number'}):[];
   d.goal=typeof d.goal==='number'?d.goal:null;
   d.perm=d.perm&&typeof d.perm.at==='number'?d.perm:null;
+  d.slips=Array.isArray(d.slips)?d.slips.filter(function(x){return x&&typeof x.at==='number'}):[];
   return d;
 }
 async function load(){var g=await getJSON(C,'data.json');if(!g||g.json.v!==2)throw {status:404};SHA=g.sha;DATA=norm(await decData(g.json,C.k));}
@@ -154,6 +161,7 @@ async function mutate(fn){
     if(fn(next)===false)return false;
     next.resets.sort(function(a,b){return a-b});
     next.requests=next.requests.slice(-60);
+    next.slips=next.slips.slice(-100);
     try{await putJSON(C,'data.json',await encData(next,C.k),SHA);DATA=next;return true}
     catch(e){if(i===0&&(e.status===409||e.status===422))continue;throw e}
   }
@@ -179,6 +187,8 @@ function upcomingOff(){var n=Date.now();return DATA.requests.filter(function(r){
 function permNow(){var p=DATA.perm;return p&&!p.outcome?p:null}
 function permOpen(p){return !p.until||Date.now()<p.until}
 function lastOutcome(){var p=DATA.perm;return p&&p.outcome&&Date.now()-(p.outcomeAt||0)<864e5?p:null}
+function isSlip(at){return DATA.slips.some(function(x){return x.at===at})}
+function unseenSlips(){return DATA.slips.filter(function(x){return !x.seen}).sort(function(a,b){return b.at-a.at})}
 function locked(){return DATA.goal&&DATA.goal>Date.now()}
 
 /* the live timer: big days + ticking hh:mm:ss */
@@ -292,10 +302,11 @@ function historyBlock(){
       el('div',{class:'tile'},el('b',{text:dur(s.best)}),el('span',{text:'Longest'})),
       el('div',{class:'tile'},el('b',{text:s.avg==null?'—':dur(s.avg)}),el('span',{text:'Average'})),
       el('div',{class:'tile'},el('b',{text:String(s.count)}),el('span',{text:'Releases'})),
-      el('div',{class:'tile'},el('b',{text:String(DATA.requests.filter(function(x){return x.type==='off'&&x.status==='approved'}).length)}),el('span',{text:'Time off approved'}))));
+      el('div',{class:'tile'},el('b',{text:String(DATA.requests.filter(function(x){return x.type==='off'&&x.status==='approved'}).length)}),el('span',{text:'Time off approved'})),
+      el('div',{class:'tile slip'},el('b',{text:String(DATA.slips.length)}),el('span',{text:'Without permission'}))));
   frag.append(el('h2',{text:'Release history'}));
   if(!rows.length)frag.append(el('p',{class:'muted',text:'No releases yet.'}));
-  else{var ol=el('ol');rows.slice(0,15).forEach(function(x){ol.append(el('li',null,el('span',{text:when(x.at)}),el('b',{text:'after '+dur(x.len)})))});frag.append(ol)}
+  else{var ol=el('ol');rows.slice(0,15).forEach(function(x){ol.append(el('li',{class:isSlip(x.at)?'slip':null},el('span',{text:(isSlip(x.at)?'\u26a0\ufe0f ':'')+when(x.at)}),el('b',{text:'after '+dur(x.len)})))});frag.append(ol)}
   if(offs.length){
     frag.append(el('h2',{text:'Time off'}));
     var ol2=el('ol');offs.forEach(function(x){ol2.append(el('li',null,el('span',{text:range(x.from,x.to)}),el('b',{class:'note',text:x.note||''})))});frag.append(ol2);
@@ -314,6 +325,12 @@ function requestsBlock(role){
 /* ================= HER PAGE ================= */
 function herPage(){
   var s=stats(),p=permNow(),off=activeOff(),soon=upcomingOff();app.textContent='';
+  unseenSlips().forEach(function(x){
+    add(el('div',{class:'banner b-slip',role:'alert'},'\u26a0\ufe0f He released without permission',
+      el('small',{text:when(x.at)+(x.note?' \u00b7 \u201c'+x.note+'\u201d':'')}),
+      el('button',{type:'button',class:'small ack',text:'Acknowledge',onclick:async function(ev){var b=ev.currentTarget;b.disabled=true;
+        try{await mutate(function(d){d.slips.forEach(function(y){if(y.at===x.at)y.seen=true})});render()}catch(e){b.disabled=false}}})));
+  });
   var rq=requestsBlock('her');if(rq)add(rq);
   if(p)add(banner('b-ok','\u2705 He\u2019s allowed to release',(p.until?(permOpen(p)?'Until '+clockTime(p.until)+' \u00b7 ':'Window ended \u00b7 '):'')+'Waiting for him to confirm'));
   var lo=!p&&lastOutcome();
@@ -352,7 +369,7 @@ function fixBlock(){
     ol.append(el('li',null,el('span',{text:when(at)+(i===0?' (current)':'')}),
       r.length>1?el('button',{type:'button',class:'x',text:'Delete',onclick:function(){
         sheet('Delete this release?',el('p',{class:'muted',text:when(at)+(i===0?' \u2014 the timer will go back to the release before it.':'')}),'Delete',
-          function(){return mutate(function(d){var k=d.resets.indexOf(at);if(k<0||d.resets.length<2)return false;d.resets.splice(k,1);if(d.perm&&d.perm.at===at)d.perm=null})},true)}}):null));
+          function(){return mutate(function(d){var k=d.resets.indexOf(at);if(k<0||d.resets.length<2)return false;d.resets.splice(k,1);d.slips=d.slips.filter(function(y){return y.at!==at});if(d.perm&&d.perm.at===at)d.perm=null})},true)}}):null));
   });
   det.append(ol);
   /* delete requests */
@@ -392,6 +409,15 @@ function confirmPopup(force){
     open?el('button',{type:'button',class:'small',text:'Later',onclick:function(){SNOOZE=p.at;veil.remove()}}):null));
   document.body.append(veil);
 }
+function slipSheet(){
+  var note=el('input',{type:'text',maxlength:'140',placeholder:'What happened? (optional)'});
+  sheet('Released without permission?',stack(
+      el('p',{class:'muted',text:'This resets your timer now and she\u2019ll see it on her page.'}),note),
+    'Yes, I did',function(){var now=Date.now();return mutate(function(d){
+      d.resets.push(now);d.slips.push({at:now,note:note.value.trim().slice(0,140),seen:false});
+      if(d.perm&&!d.perm.outcome){d.perm.outcome='skipped';d.perm.outcomeAt=now}
+    })},true);
+}
 function ownerPage(){
   setTimeout(function(){confirmPopup(false)},300);
   var s=stats(),p=permNow(),off=activeOff(),soon=upcomingOff();app.textContent='';
@@ -406,7 +432,8 @@ function ownerPage(){
     soon?el('p',{class:'center muted',text:'Next time off: '+(soon.note?soon.note+' · ':'')+range(soon.from,soon.to)}):null,
     el('div',{class:'two',style:'margin:4px 0 8px'},
       el('button',{class:'primary',type:'button',text:'Request release',onclick:requestReleaseSheet}),
-      el('button',{type:'button',text:'Request time off',onclick:requestOffSheet})));
+      el('button',{type:'button',text:'Request time off',onclick:requestOffSheet})),
+    el('button',{type:'button',class:'red',text:'I released without permission',onclick:slipSheet}));
   var rq=requestsBlock('owner');if(rq)add(rq);
   add(historyBlock(),
     el('div',{class:'card',style:'margin-top:28px'},el('b',{text:'Add user'}),
