@@ -336,6 +336,8 @@ function ownerPage(){
     el('div',{class:'card',style:'margin-top:28px'},el('b',{text:'Add user'}),
       el('p',{class:'muted',style:'margin:0',text:'Makes a one-time link. Whoever opens it gets the release page on their phone.'}),
       out,
+      el('button',{type:'button',class:'small',text:'Show recovery code (to set up Safari or another phone)',onclick:function(ev){
+        var b=ev.currentTarget;b.replaceWith(el('div',{class:'code',text:C.k}),el('button',{type:'button',class:'small',text:'Copy recovery code',onclick:async function(e){var t=e.currentTarget;try{await navigator.clipboard.writeText(C.k);t.textContent='Copied'}catch(_){t.textContent='Select the code above to copy'}}}));}}),
       el('button',{text:'Create link',onclick:async function(ev){
         var b=ev.currentTarget;b.disabled=true;out.textContent='';
         try{
@@ -360,6 +362,7 @@ function setupPage(){
   var start=el('input',{type:'datetime-local',max:nowLocal(),value:nowLocal()});
   var rec=el('input',{type:'text',autocapitalize:'off',autocomplete:'off',placeholder:'Only if already set up on another phone'});
   var m=el('p',{class:'msg'});
+  var fresh=el('input',{type:'checkbox',style:'width:auto;min-height:0'});
   var btn=el('button',{class:'primary',text:'Set up this phone'});
   btn.onclick=async function(){
     m.textContent='';var mm=rp.value.trim().match(/^([\w.-]+)\/([\w.-]+)$/);
@@ -370,7 +373,10 @@ function setupPage(){
     try{
       var g=await getJSON(c,'data.json');
       if(g&&g.json.v===2){
-        if(!rec.value.trim()){m.textContent='Already set up. Enter your recovery code.';btn.disabled=false;return}
+        if(fresh.checked){g.json={v:0}}
+        else if(!rec.value.trim()){m.textContent='Already set up. Enter your recovery code, or tick \u201cStart fresh\u201d.';btn.disabled=false;return}
+      }
+      if(g&&g.json.v===2){
         c.k=rec.value.trim();await decData(g.json,c.k);
       }else{
         var st=new Date(start.value).getTime();if(!isFinite(st)||st>Date.now()+6e4){m.textContent='Pick a start date and time';btn.disabled=false;return}
@@ -384,11 +390,12 @@ function setupPage(){
         el('p',{class:'muted',style:'margin:0',text:'You only need it to set up another phone of yours. Keep it with your token.'}),
         el('div',{class:'code',text:c.k}),
         el('button',{class:'primary',text:'Saved it — continue',onclick:function(){history.replaceState(null,'',location.pathname);start_()}})));
-    }catch(e){m.textContent=e&&e.name==='OperationError'?'Wrong recovery code':errText(e);btn.disabled=false}
+    }catch(e){m.textContent=e&&!e.status&&/OperationError|InvalidCharacterError|DataError|SyntaxError/.test(e.name)?'Wrong recovery code':errText(e);btn.disabled=false}
   };
   add(el('div',{class:'card'},el('b',{text:'Set up'}),
     el('label',null,'GitHub token',tok),el('label',null,'Repo',rp),el('label',null,'Last release (new setup only)',start),
-    el('label',null,'Recovery code',rec),m,btn));
+    el('label',null,'Recovery code',rec),
+    el('label',{style:'display:flex;gap:10px;align-items:center'},fresh,'Start fresh (lost recovery code \u2014 erases history, other phones need setting up again)'),m,btn));
 }
 
 /* ================= INVITE LINK (#k-code) ================= */
