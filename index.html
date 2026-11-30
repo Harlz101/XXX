@@ -176,7 +176,9 @@ function find(d,id){return d.requests.filter(function(r){return r.id===id})[0]}
 function pending(){return DATA.requests.filter(function(r){return r.status==='pending'}).sort(function(a,b){return a.at-b.at})}
 function activeOff(){var n=Date.now();return DATA.requests.filter(function(r){return r.type==='off'&&r.status==='approved'&&r.from<=n&&n<r.to}).sort(function(a,b){return a.to-b.to})[0]||null}
 function upcomingOff(){var n=Date.now();return DATA.requests.filter(function(r){return r.type==='off'&&r.status==='approved'&&r.from>n}).sort(function(a,b){return a.from-b.from})[0]||null}
-function permNow(){var p=DATA.perm,n=Date.now();if(!p)return null;if(p.until)return n<p.until?p:null;return n-p.at<864e5?p:null}
+function permNow(){var p=DATA.perm;return p&&!p.outcome?p:null}
+function permOpen(p){return !p.until||Date.now()<p.until}
+function lastOutcome(){var p=DATA.perm;return p&&p.outcome&&Date.now()-(p.outcomeAt||0)<864e5?p:null}
 function locked(){return DATA.goal&&DATA.goal>Date.now()}
 
 /* the live timer: big days + ticking hh:mm:ss */
@@ -232,13 +234,13 @@ function allowSheet(req){
   var w=windowPicker();
   sheet(req?'Approve release?':'Allow his release?',
     stack(req&&req.note?el('p',{class:'muted',text:'His note: '+req.note}):null,
-      el('p',{class:'muted',text:'This resets his streak to 0.'}),
+      el('p',{class:'muted',text:'He\u2019ll be asked to confirm whether he released. His timer only resets if he did.'}),
       locked()?el('p',{class:'warn',text:'⚠️ He’s locked until '+when(DATA.goal)+'.'}):null,
       w.node),
     'Allow',function(){var until=w.value(),now=Date.now();
       return mutate(function(d){
         if(req){var x=find(d,req.id);if(!x||x.status!=='pending')return false;x.status='approved';x.decidedAt=now}
-        d.resets.push(now);d.perm={at:now,until:until};
+        d.perm={at:now,until:until,outcome:null};
       })});
 }
 function approveOffSheet(r){
@@ -313,11 +315,13 @@ function requestsBlock(role){
 function herPage(){
   var s=stats(),p=permNow(),off=activeOff(),soon=upcomingOff();app.textContent='';
   var rq=requestsBlock('her');if(rq)add(rq);
-  if(p)add(banner('b-ok','✅ He’s allowed to release',p.until?'Until '+clockTime(p.until)+' · '+dur(p.until-Date.now())+' left':'Allowed '+ago(Date.now()-p.at)));
+  if(p)add(banner('b-ok','\u2705 He\u2019s allowed to release',(p.until?(permOpen(p)?'Until '+clockTime(p.until)+' \u00b7 ':'Window ended \u00b7 '):'')+'Waiting for him to confirm'));
+  var lo=!p&&lastOutcome();
+  if(lo)add(banner(lo.outcome==='released'?'b-ok':'b-lock',lo.outcome==='released'?'\u2714\ufe0f He released':'\u2716\ufe0f He didn\u2019t release',when(lo.outcomeAt)));
   if(off)add(banner('b-off','🟢 On time off · '+(off.note||''),'Until '+clockTime(off.to)));
   add(timer(s.last,'since his last release'),
     el('div',{class:'card'},
-      el('div',{class:'stat'},el('span',{class:'muted',text:'You last allowed'}),el('b',{class:'sm',text:when(s.last)})),
+      el('div',{class:'stat'},el('span',{class:'muted',text:'Last release'}),el('b',{class:'sm',text:when(s.last)})),
       el('div',{class:'stat'},el('span',{class:'muted',text:'Locked until'}),el('b',{class:'sm',text:locked()?when(DATA.goal):'Not set'})),
       soon?el('div',{class:'stat'},el('span',{class:'muted',text:'Next time off'}),el('b',{class:'sm',text:range(soon.from,soon.to)})):null,
       el('button',{type:'button',class:'small',text:locked()?'Change lock':'Set lock-until',onclick:lockSheet})),
@@ -368,9 +372,33 @@ function fixBlock(){
 }
 
 /* ================= HIS PAGE ================= */
+var SNOOZE=null;
+function confirmPopup(force){
+  var p=permNow();if(!p||document.querySelector('.veil'))return;
+  if(!force&&SNOOZE===p.at&&permOpen(p))return;
+  var m=el('p',{class:'msg'}),open=permOpen(p);
+  function done(outcome,label){return async function(ev){
+    var t=ev.currentTarget,bs=veil.querySelectorAll('button');bs.forEach(function(b){b.disabled=true});t.textContent='Saving\u2026';m.textContent='';
+    try{var now=Date.now();
+      await mutate(function(d){if(!d.perm||d.perm.outcome||d.perm.at!==p.at)return false;
+        if(outcome==='released')d.resets.push(now);d.perm.outcome=outcome;d.perm.outcomeAt=now});
+      veil.remove();render();
+    }catch(e){m.textContent=errText(e);bs.forEach(function(b){b.disabled=false});t.textContent=label}}}
+  var veil=el('div',{class:'veil'},el('div',{class:'sheet',role:'dialog','aria-modal':'true'},
+    el('h3',{text:'\u2705 You\u2019re allowed to release'}),
+    el('p',{class:'muted',text:p.until?(open?'Until '+clockTime(p.until)+' \u00b7 '+dur(p.until-Date.now())+' left':'The window ended at '+clockTime(p.until)):'No time limit'}),
+    el('p',{style:'font-weight:600',text:'Did you release?'}),m,
+    el('div',{class:'two'},el('button',{type:'button',text:'I didn\u2019t',onclick:done('skipped','I didn\u2019t')}),el('button',{class:'primary',type:'button',text:'I released',onclick:done('released','I released')})),
+    open?el('button',{type:'button',class:'small',text:'Later',onclick:function(){SNOOZE=p.at;veil.remove()}}):null));
+  document.body.append(veil);
+}
 function ownerPage(){
+  setTimeout(function(){confirmPopup(false)},300);
   var s=stats(),p=permNow(),off=activeOff(),soon=upcomingOff();app.textContent='';
-  if(p)add(banner('b-ok','✅ You’re allowed to release',p.until?'Until '+clockTime(p.until)+' · '+dur(p.until-Date.now())+' left':'Allowed '+ago(Date.now()-p.at)));
+  if(p)add(el('button',{class:'banner b-ok',style:'width:100%;border:0;cursor:pointer;display:block',onclick:function(){confirmPopup(true)}},'\u2705 You\u2019re allowed to release',
+    el('small',{text:(p.until?(permOpen(p)?'Until '+clockTime(p.until)+' \u00b7 '+dur(p.until-Date.now())+' left \u00b7 ':'Window ended \u00b7 '):'')+'Tap to confirm'})));
+  var lo=!p&&lastOutcome();
+  if(lo)add(el('p',{class:'center muted',text:(lo.outcome==='released'?'\u2714\ufe0f Release confirmed \u00b7 ':'\u2716\ufe0f Marked not released \u00b7 ')+when(lo.outcomeAt)}));
   if(off)add(banner('b-off','🟢 Time off approved · '+(off.note||''),'Until '+clockTime(off.to)+' · '+dur(off.to-Date.now())+' left'));
   if(locked())add(banner('b-lock','🔒 Locked until '+when(DATA.goal),dur(DATA.goal-Date.now())+' to go'));
   var out=el('div',{class:'stack'});
