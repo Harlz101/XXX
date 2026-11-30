@@ -461,7 +461,19 @@ async function start_(){
   if(C.role==='her'&&!(C.exp>Date.now())){var hasBox=false;try{hasBox=!!localStorage.getItem('x-v')}catch(e){}C=null;setCred(null);
     if(hasBox)return lockPage();app.textContent='';return}
   try{await load()}catch(e){app.textContent='';add(el('p',{class:'center muted',style:'margin-top:80px',text:errText(e)}));return}
+  if(h==='#reset'&&C.role==='owner')return resetPage();
   render();
+}
+/* one-time cleanup of test data (owner only); removed again afterwards */
+function resetPage(){
+  var keep=new Date(2026,10,29,17,0,0,0).getTime();
+  app.textContent='';
+  add(el('div',{class:'card',style:'margin-top:40px'},el('b',{text:'Erase test data?'}),
+    el('p',{class:'muted',style:'margin:0',text:'Keeps only: last release '+when(keep)+'. Erases all requests, history, locks and permissions.'}),
+    el('button',{class:'danger',text:'Erase',onclick:async function(ev){var b=ev.currentTarget;b.disabled=true;b.textContent='Erasing\u2026';
+      try{await mutate(function(d){d.resets=[keep];d.requests=[];d.goal=null;d.perm=null});history.replaceState(null,'',location.pathname);render()}
+      catch(e){b.disabled=false;b.textContent='Erase';add(el('p',{class:'msg',text:errText(e)}))}}}),
+    el('button',{text:'Cancel',onclick:function(){history.replaceState(null,'',location.pathname);render()}})));
 }
 function busy(){var a=document.activeElement;return document.querySelector('.veil')||document.querySelector('.code')||(a&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))}
 function refresh(){
