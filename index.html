@@ -64,8 +64,10 @@ button.big{min-height:60px;font-size:1.125rem;background:var(--fg);color:var(--b
 </style>
 </head>
 <body>
-<main id="app"></main>
+<main id="app"><p style="text-align:center;color:#888;margin-top:80px">Loading…</p></main>
 <script>
+window.addEventListener('error',function(e){var a=document.getElementById('app');if(a&&!a.textContent.trim())a.innerHTML='';var p=document.createElement('p');p.style.cssText='color:#dc2626;font:13px/1.4 ui-monospace,monospace;padding:12px;word-break:break-word';p.textContent='Error: '+(e.message||e)+' (line '+(e.lineno||'?')+')';document.body.prepend(p)});
+window.addEventListener('unhandledrejection',function(e){var r=e.reason;var p=document.createElement('p');p.style.cssText='color:#dc2626;font:13px/1.4 ui-monospace,monospace;padding:12px;word-break:break-word';p.textContent='Error: '+(r&&(r.message||r.status)||r);document.body.prepend(p)});
 (function(){
 'use strict';
 var app=document.getElementById('app');
