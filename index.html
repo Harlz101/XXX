@@ -351,6 +351,9 @@ function herPage(){
 function fixBlock(){
   var det=el('details',{class:'card fix',style:'margin-top:28px'},el('summary',{text:'Fix mistakes'}));
   var r=DATA.resets,last=r[r.length-1];
+  var ml=myLink();
+  if(ml)det.append(el('p',{class:'muted',style:'margin:4px 0 0',text:'Your link works in any browser \u2014 open it and enter your passcode.'}),
+    el('button',{type:'button',class:'small',text:'Copy my link',onclick:async function(e){var t=e.currentTarget;try{await navigator.clipboard.writeText(ml);t.textContent='Copied'}catch(_){t.textContent='Copy failed \u2014 bookmark this page instead'}}}));
   /* correct the last release time */
   var inp=el('input',{type:'datetime-local',max:localInput(Date.now()),value:localInput(last)});
   var tm=el('p',{class:'msg'});
@@ -519,6 +522,12 @@ async function redeem(code){
   app.textContent='';add(el('p',{class:'center muted',style:'margin-top:80px',text:'This link has already been used or has expired.'}));
 }
 
+/* ---------- personal link: her passcode-locked access, usable in any browser ---------- */
+function encBox(box){return btoa(JSON.stringify(box)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function decBox(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';var b=JSON.parse(atob(s));if(!b.salt||!b.iv||!b.ct)throw 0;return b}
+function myLink(){try{var b=localStorage.getItem('x-v');return b?location.href.split('#')[0]+'#p-'+encBox(JSON.parse(b)):null}catch(e){return null}}
+function notSetUp(){app.textContent='';add(el('p',{class:'center muted',style:'margin-top:120px;font-size:.8125rem',text:'Not set up on this browser.'}))}
+
 /* ---------- her passcode: remembered on this phone for 30 days ---------- */
 var DAYS30=30*864e5;
 function choosePass(c,usedCt){
@@ -531,21 +540,22 @@ function choosePass(c,usedCt){
       if(a.value!==b.value){m.textContent='They don\u2019t match';return}
       btn.disabled=true;btn.textContent='Saving\u2026';
       try{
-        try{localStorage.setItem('x-v',JSON.stringify(await seal(JSON.stringify(c),a.value)))}catch(e){}
+        var box=await seal(JSON.stringify(c),a.value);try{localStorage.setItem('x-v',JSON.stringify(box))}catch(e){}
         c.exp=Date.now()+DAYS30;C=c;setCred(c);
         try{var g2=await getJSON(c,'keys.json');if(g2)await putJSON(c,'keys.json',{invites:g2.json.invites.filter(function(x){return x.ct!==usedCt})},g2.sha)}catch(e){}
-        history.replaceState(null,'',location.pathname);start_();
+        history.replaceState(null,'',location.pathname+'#p-'+encBox(box));start_();
       }catch(e){m.textContent=errText(e);btn.disabled=false;btn.textContent='Save'}}},
     el('b',{text:'Choose your passcode'}),
     el('p',{class:'muted',style:'margin:0',text:'This phone remembers it for 30 days.'}),a,b,m,btn));
   a.focus();
 }
-function lockPage(){
+function lockPage(fromLink){
   app.textContent='';
   var a=el('input',{type:'password',autocomplete:'current-password',placeholder:'Passcode'});
   var m=el('p',{class:'msg'}),btn=el('button',{class:'primary',type:'submit',text:'Open'});
   add(el('div',{style:'height:60px'}),el('form',{class:'card',onsubmit:async function(ev){ev.preventDefault();m.textContent='';btn.disabled=true;
-      try{var box=JSON.parse(localStorage.getItem('x-v'));var c=JSON.parse(await unseal(box,a.value));
+      try{var box=fromLink||JSON.parse(localStorage.getItem('x-v'));var c=JSON.parse(await unseal(box,a.value));
+        try{localStorage.setItem('x-v',JSON.stringify(box))}catch(_){}
         c.role='her';c.exp=Date.now()+DAYS30;setCred(c);start_();}
       catch(e){m.textContent='Wrong passcode';btn.disabled=false;a.select()}}},a,m,btn));
   a.focus();
@@ -559,10 +569,12 @@ async function start_(){
   if(/^#k-[a-z0-9]{8,}$/.test(h)&&!getCred())return redeem(h.slice(3));
   if(/^#k-/.test(h))history.replaceState(null,'',location.pathname);
   if(h==='#setup'&&!getCred())return setupPage();
+  var pl=/^#p-([A-Za-z0-9_-]{20,})$/.exec(h);
+  if(pl&&!getCred()){try{return lockPage(decBox(pl[1]))}catch(e){}}
   C=getCred();
-  if(!C){app.textContent='';return}
+  if(!C)return notSetUp();
   if(C.role==='her'&&!(C.exp>Date.now())){var hasBox=false;try{hasBox=!!localStorage.getItem('x-v')}catch(e){}C=null;setCred(null);
-    if(hasBox)return lockPage();app.textContent='';return}
+    if(hasBox)return lockPage();return notSetUp()}
   try{await load()}catch(e){app.textContent='';add(el('p',{class:'center muted',style:'margin-top:80px',text:errText(e)}));
     if(e&&(e.name==='OperationError'||e.status===401||e.status===404)){var own=C.role==='owner';
       add(el('button',{style:'margin-top:16px',text:own?'Set up this phone again':'Clear this phone',onclick:function(){
